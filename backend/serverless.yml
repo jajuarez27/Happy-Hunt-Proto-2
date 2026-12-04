@@ -1,0 +1,19 @@
+service: happy-hunt-api
+frameworkVersion: '3'
+provider:
+  name: aws
+  runtime: nodejs20.x
+  region: us-west-1
+  environment:
+    SUPABASE_URL: ${env:SUPABASE_URL}
+    SUPABASE_SERVICE_KEY: ${env:SUPABASE_SERVICE_KEY}
+  httpApi:
+    cors:
+      allowedOrigins: ['*']
+      allowedHeaders: [Content-Type, Authorization]
+      allowedMethods: [GET, POST, DELETE, OPTIONS]
+functions:
+  api:
+    handler: handler.handler
+    events:
+      - httpApi: '*'

@@ -1,0 +1,105 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1"><title>Happy Hunt</title>
+<style>
+body{font-family:system-ui,sans-serif;margin:0;background:#fafafa;color:#222}
+nav{display:flex;gap:16px;align-items:center;flex-wrap:wrap;background:#b45309;padding:12px 16px}
+nav a,nav button{color:#fff;text-decoration:none;background:none;border:0;font:inherit;cursor:pointer}
+nav .brand{font-weight:700;margin-right:auto}
+main{max-width:760px;margin:0 auto;padding:16px}
+.card{display:block;background:#fff;border:1px solid #ddd;border-radius:8px;padding:12px;margin:10px 0;color:inherit;text-decoration:none}
+.card:hover{border-color:#b45309}
+.filters{display:flex;gap:8px;flex-wrap:wrap}.filters>*{padding:8px;flex:1 1 130px}
+button.primary{background:#b45309;color:#fff;border:0;border-radius:6px;padding:8px 14px;cursor:pointer}
+.err{color:#b91c1c}.ok{color:#15803d}.muted{color:#666;font-size:.9em}
+input,select,textarea{font:inherit;border:1px solid #bbb;border-radius:6px}
+table{border-collapse:collapse;width:100%}td,th{border-bottom:1px solid #eee;padding:6px;text-align:left}
+</style></head><body>
+<nav id="nav"></nav><main id="app">Loading…</main>
+<script src="config.js"></script>
+<script>
+const $=s=>document.querySelector(s), esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const DAYS=['Monday','Tuesday','Wednesday','Thursday','Friday','Saturday','Sunday'];
+let session=JSON.parse(localStorage.getItem('hh_session')||'null');
+let filters={q:'',day:'',time:'',maxMiles:'',type:''};          // survives navigation -> "preserve browse state"
+let next=null, pendingSave=null;                                // return-to-action after sign in
+
+async function api(path,opts={}){
+  const h={'Content-Type':'application/json'}; if(session)h.Authorization='Bearer '+session.token;
+  const r=await fetch(window.API_URL+path,{...opts,headers:h}); const j=await r.json().catch(()=>({}));
+  if(!r.ok){ if(r.status===401&&session&&path!=='/auth/login'){signOut(false)} throw new Error(j.error||'Request failed'); } return j;
+}
+function renderNav(){
+  $('#nav').innerHTML=`<a class="brand" href="#/">🍻 Happy Hunt</a><a href="#/">Browse</a>`+
+   (session?`<a href="#/saved">Saved Places</a><a href="#/report">Report Incorrect Deal</a><span>Hi, ${esc(session.name)}</span><button onclick="signOut()">Sign out</button>`
+           :`<a href="#/report">Report Incorrect Deal</a><a href="#/signin">Sign In / Register</a>`);
+}
+function signOut(go=true){session=null;localStorage.removeItem('hh_session');renderNav();if(go)location.hash='#/';else location.hash='#/signin'}
+const deals=r=>[...new Set(r.happyHours.flatMap(h=>h.deals.map(d=>d.deal_name)))].join(', ');
+
+async function browse(){
+  $('#app').innerHTML=`<h2>Browse Happy Hours</h2><div class="filters">
+   <input id="q" placeholder="Search restaurants, bars, deals" value="${esc(filters.q)}">
+   <select id="day"><option value="">Any day</option>${DAYS.map(d=>`<option ${filters.day==d?'selected':''}>${d}</option>`).join('')}</select>
+   <input id="time" type="time" value="${filters.time}" title="Happy hour active at this time">
+   <select id="maxMiles"><option value="">Any distance</option>${[1,3,5,10].map(n=>`<option value="${n}" ${filters.maxMiles==n?'selected':''}>Within ${n} mi</option>`).join('')}</select>
+   <select id="type"><option value="">Food &amp; drink</option><option value="food" ${filters.type=='food'?'selected':''}>Food deals</option><option value="drink" ${filters.type=='drink'?'selected':''}>Drink deals</option></select>
+   <button class="primary" id="go">Apply</button></div><div id="list" class="muted">Loading…</div>`;
+  $('#go').onclick=()=>{for(const k in filters)filters[k]=$('#'+k).value;load()}; load();
+  async function load(){
+    try{const qs=new URLSearchParams(Object.fromEntries(Object.entries(filters).filter(([,v])=>v)));
+      const rs=await api('/restaurants?'+qs);
+      $('#list').innerHTML=rs.length?rs.map(r=>`<a class="card" href="#/r/${r.id}"><b>${esc(r.name)}</b> <span class="muted">· ${esc(r.type)} · ${r.distance} mi</span><br>
+        <span class="muted">${esc(r.address)}</span><br>${esc(deals(r))}<br><span class="muted">${r.happyHours[0]?r.happyHours[0].start+'–'+r.happyHours[0].end:''}</span></a>`).join(''):'No matches. Try loosening your filters.';
+    }catch(e){$('#list').innerHTML=`<span class="err">${esc(e.message)}</span>`}
+  }
+}
+async function details(id){
+  $('#app').innerHTML='Loading…';
+  try{const r=await api('/restaurants/'+id);
+    $('#app').innerHTML=`<a href="#/">← Back to results</a><h2>${esc(r.name)}</h2><p>${esc(r.type)} · ${esc(r.address)}<br>${esc(r.phone)} · <a href="${esc(r.website)}" target="_blank" rel="noopener">Website</a></p>
+     <button class="primary" id="save">♡ Save Place</button> <span id="msg"></span>
+     <h3>Schedule &amp; specials</h3>${r.happyHours.map(h=>`<h4>${h.day} ${h.start}–${h.end}</h4><table><tr><th>Deal</th><th>Type</th><th>Regular</th><th>Happy hour</th></tr>${h.deals.map(d=>`<tr><td>${esc(d.deal_name)}<br><span class="muted">${esc(d.description)}</span></td><td>${d.deal_type}</td><td>$${d.regular_price}</td><td>$${d.happy_hour_price}</td></tr>`).join('')}</table><p class="muted">Last verified ${new Date(h.verified).toLocaleDateString()}</p>`).join('')}
+     <p><a href="#/report?r=${r.id}">Report incorrect deal</a></p>`;
+    $('#save').onclick=()=>doSave(id);
+    if(pendingSave===id&&session){pendingSave=null;doSave(id)}
+  }catch(e){$('#app').innerHTML=`<span class="err">${esc(e.message)}</span>`}
+}
+async function doSave(id){
+  if(!session){pendingSave=id;next='#/r/'+id;location.hash='#/signin';return}
+  try{await api('/saved',{method:'POST',body:JSON.stringify({restaurantId:id})});$('#msg').innerHTML='<span class="ok">Saved ✓ <a href="#/saved">View saved</a></span>'}
+  catch(e){$('#msg').innerHTML=`<span class="err">${esc(e.message)}</span>`}
+}
+async function saved(){
+  if(!session){next='#/saved';location.hash='#/signin';return}
+  $('#app').innerHTML='<h2>Saved Places</h2><div id="list">Loading…</div>';
+  try{const rs=await api('/saved');
+    $('#list').innerHTML=rs.length?rs.map(r=>`<div class="card"><b>${esc(r.name)}</b><br><span class="muted">${esc(r.address)}</span><br><a href="#/r/${r.id}">View details</a> · <a href="#" data-rm="${r.id}">Remove</a></div>`).join(''):'Nothing saved yet. <a href="#/">Browse happy hours</a>';
+    document.querySelectorAll('[data-rm]').forEach(a=>a.onclick=async e=>{e.preventDefault();await api('/saved/'+a.dataset.rm,{method:'DELETE'});saved()});
+  }catch(e){$('#list').innerHTML=`<span class="err">${esc(e.message)}</span>`}
+}
+function signin(){
+  let mode='login';
+  const draw=()=>{$('#app').innerHTML=`<h2>${mode=='login'?'Sign In':'Register'}</h2>${next?'<p class="muted">Sign in to continue.</p>':''}
+   <div style="display:grid;gap:8px;max-width:320px">${mode=='register'?'<input id="name" placeholder="Name">':''}<input id="email" type="email" placeholder="Email"><input id="pw" type="password" placeholder="Password (6+ chars)">
+   <button class="primary" id="sub">${mode=='login'?'Sign In':'Create account'}</button><a href="#" id="tog">${mode=='login'?'New here? Register':'Have an account? Sign in'}</a><span id="msg" class="err"></span></div>`;
+   $('#tog').onclick=e=>{e.preventDefault();mode=mode=='login'?'register':'login';draw()};
+   $('#sub').onclick=async()=>{try{
+     const j=await api('/auth/'+mode,{method:'POST',body:JSON.stringify({name:$('#name')?.value,email:$('#email').value,password:$('#pw').value})});
+     session=j;localStorage.setItem('hh_session',JSON.stringify(j));renderNav();const t=next||'#/';next=null;location.hash=t;
+   }catch(e){$('#msg').textContent=e.message}}};
+  draw();
+}
+function report(rid){
+  $('#app').innerHTML=`<h2>Report Incorrect Deal</h2><p class="muted">Tell us what's outdated or wrong. This does not give restaurant-management access.</p>
+   <textarea id="m" rows="4" style="width:100%" placeholder="What's incorrect?"></textarea><br><button class="primary" id="s">Submit report</button> <span id="msg"></span>`;
+  $('#s').onclick=async()=>{try{await api('/reports',{method:'POST',body:JSON.stringify({restaurantId:rid||null,message:$('#m').value})});
+    $('#msg').innerHTML='<span class="ok">Thanks — report received.</span>'}catch(e){$('#msg').innerHTML=`<span class="err">${esc(e.message)}</span>`}}
+}
+function route(){
+  renderNav(); const [path,qs]=location.hash.slice(1).split('?'); const p=(path||'/').split('/'); const params=new URLSearchParams(qs||'');
+  if(p[1]==='r'&&p[2])return details(p[2]);
+  if(p[1]==='saved')return saved(); if(p[1]==='signin')return signin(); if(p[1]==='report')return report(params.get('r'));
+  browse();
+}
+addEventListener('hashchange',route); route();
+</script></body></html>

@@ -1,0 +1,1 @@
+window.API_URL = 'https://hb356oi3xmjypxyvx3q6uzjs2m0bvozp.lambda-url.us-east-2.on.aws';
