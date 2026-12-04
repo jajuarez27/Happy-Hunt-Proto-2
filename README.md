@@ -2,8 +2,8 @@
 
 Find, filter and compare happy-hour deals in one place. Final prototype for the Level 3 Specification.
 
-**Live app:** `PASTE YOUR AMPLIFY URL HERE`
-**API:** `PASTE YOUR LAMBDA API URL HERE` (try `/health` and `/restaurants`)
+**Live app:** [https://main.xxxxxxxx.amplifyapp.com](https://main-skz6--happy-hunt-proto-2.amplify.app/)
+**API:** https://hb356oi3xmjypxyvx3q6uzjs2m0bvozp.lambda-url.us-east-2.on.aws (try `/health` and `/restaurants`)
 
 ## What it does
 - **Browse Happy Hours** (public): search by name/type/deal, filter by day, time, distance and food/drink deals. Filters are kept when you return from a restaurant.
@@ -34,6 +34,7 @@ Test: Browse → set "Within 3 mi" / "Drink deals" → open a restaurant → Bac
 The five restaurants are fictional sample data.
 
 ## Known issues / incomplete
+- AWS CloudFormation is blocked on the class AWS account, so the API was deployed to Lambda through the console instead of `serverless deploy`. The Amplify build uses a small `package.json` that copies `frontend/` into `dist/`.
 - Distance is measured from a fixed downtown Chico point; no geolocation or map view yet.
 - `users.password_hash` from the spec is not stored; Supabase Auth holds credentials, and `app_user` stores the profile.
 - `report` is an extra table beyond the six-entity model; no admin review screen.
